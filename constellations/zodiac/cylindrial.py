@@ -10,7 +10,7 @@ from utils import *
 import copy
 
 
-multiplier = 103.27*69.5/71.6*0.6
+scale_multilier = 103.27*69.5/71.6*0.6
 
 star_multiplier = 2
 stripe_width=0.01
@@ -692,8 +692,21 @@ def get_puzzle_piece(  constellation,
 
                 
 
+def get_layer_polygon(piece: OnePieceOfPuzzle, scale_multilier, clearance):
+    layer = copy.deepcopy(piece.border)
+    layer.multiply_with_scalar(scale_multilier)
+    layer_contour_polygon = Polygon(layer.i_want_to_make_polygon())
+    layer_contour_polygon = layer_contour_polygon.buffer(-clearance)
+
+    return layer_contour_polygon
 
 
+def get_body(layer_contour__polygon, height, union_list = [], translation_val = 0):
+    black_layer__body           = trimesh.creation.extrude_polygon(layer_contour__polygon, height = height)
+    black__body                 = trimesh.boolean.union([*union_list, black_layer__body], engine="manifold")
+    black__body.apply_translation([0, 0, translation_val])
+
+    return black__body
 
 
 def generate_3d(all_border_lines: ListOfSkylines, 
@@ -723,8 +736,8 @@ def generate_3d(all_border_lines: ListOfSkylines,
     # list_of_separated_constellations = ['LMI', 'CNC', 'GEM', 'ARI', 'CAM', 'BOO']
     # list_of_separated_constellations = ['SER1']
     # list_of_separated_constellations = ['SGE_VUL', 'DEL_EQU']
-    # list_of_separated_constellations = ["GEM","SCO","SGR"]
-    list_of_separated_constellations = ["AUR", "TAU"]
+    list_of_separated_constellations = ["GEM","SCO","SGR"]
+    # list_of_separated_constellations = ["AUR", "TAU"]
 
 
 
@@ -759,177 +772,207 @@ def generate_3d(all_border_lines: ListOfSkylines,
 
 
         if SAVE_EACH_PIECE_PNG:
-            constellation_puzzle_piece.plot_my_drawing(save=True, dest = f"pieces/{constellation}.png")
-            print(constellation)
+            puzzle_piece.plot_my_drawing(save=True, dest = f"pieces/{constellation}.png")
+            # print(constellation)
 
     if GENERATTE_3D:
 
         # plot_a_list_of_closedDrawing(remover_list_of_drawing)
 
-        list_of_all_line_contours: list[ClosedDrawing] = []
-        list_of_all_star_contours: list[ClosedDrawing] = []
-           
 
-        eclitic_dots: list[ClosedDrawing]
-        eclitic_dots, _ = get_cyl_projection_for_stars(  ecliptic,
-                                                            proj_vals=proj_vals, 
-                                                            base_thickness_mm=base_thickness_mm,
-                                                            hmg2=hmg2, 
-                                                            hmg=hmg )
+        # ECLIPTIC LINES 
+        def get_ecliptic_lines():  
 
-        ecliptic_remover_list = []
-        for e in eclitic_dots:
-            e.multiply_with_scalar(multiplier)
-            ecliptic_poly = Polygon(e.i_want_to_make_polygon())
-            ecliptic_poly = ecliptic_poly.buffer(5*clearance)
+            eclitic_dots: list[ClosedDrawing]
+            eclitic_dots, _ = get_cyl_projection_for_stars(  ecliptic,
+                                                                proj_vals=proj_vals, 
+                                                                base_thickness_mm=base_thickness_mm,
+                                                                hmg2=hmg2, 
+                                                                hmg=hmg )
 
-            ecliptic_remover_element = trimesh.creation.extrude_polygon(ecliptic_poly, height = 0.5*base_thickness_mm/3)
-            ecliptic_remover_element.apply_translation([0, 0, 0.5*base_thickness_mm/3])
-            ecliptic_remover_list.append(ecliptic_remover_element)
-        ecliptic_remover = trimesh.boolean.union(ecliptic_remover_list, engine="manifold")
+            ecliptical_line__remover_list = []  # 
+            for e in eclitic_dots:
 
+                for shiftval in [-2*np.pi,0,2*np.pi]:
+                    piece_copied = copy.deepcopy(e)
+                    piece_copied.multiply_with_scalar(scale_multilier)
 
+                    piece_shifted = piece_copied.shift_points(shifting_vector = Vector(x= 0, y= shiftval*scale_multilier, z=0))
 
-        
+                    ecliptic_line__poly = Polygon(piece_shifted.i_want_to_make_polygon())
+                    ecliptic_line__poly = ecliptic_line__poly.buffer(5*clearance)
 
-        for piece in list_of_puzzle_pieces:
-            list_of_all_line_contours.extend(piece.line_contours)
-            list_of_all_star_contours.extend(piece.star_contours)
-            piece_copied = copy.deepcopy(piece)
+                    ecliptic_line__body = trimesh.creation.extrude_polygon(ecliptic_line__poly, height = 0.6*base_thickness_mm/3)
+                    ecliptic_line__body.apply_translation([0, 0, 2.5*base_thickness_mm/3])
+                    ecliptical_line__remover_list.append(ecliptic_line__body)
 
-            print(piece_copied.star_contours[0].points[0])
-            piece2 = piece_copied.shift_points(shifting_vector = Vector(x= 0, y= 0.01, z=0))
-            print(piece2.star_contours[0].points[0])
-            # list_of_all_line_contours.extend(piece_copied.line_contours)
-            list_of_all_star_contours.extend(piece2.star_contours)
+            ecliptic_remover__body = trimesh.boolean.union(ecliptical_line__remover_list, engine="manifold")
+            return ecliptic_remover__body
+        ecliptic_remover__body = get_ecliptic_lines()
 
-        line_remover_element_list=[]
+        print(f"ecliptic body generated")
 
-        # Generate 3d objects from remover drawings
-        for constellation_object in list_of_all_line_contours:
+    
+        # contours for remover, and adder bodies
+        def get_all_stars_and_lines():
+            # EVERYTHING IS ALREADY DONE HERE
 
-            constellation_object.multiply_with_scalar(multiplier)
+            list_of_all_star_contours: list[ClosedDrawing] = []
+            list_of_all_line_contours: list[ClosedDrawing] = []
 
-            remover_poly = Polygon(constellation_object.i_want_to_make_polygon())
-            remover_poly = remover_poly.buffer(5*clearance)
+            # all stars should be repeated outside the borders for the cylindrical projecton
+            # this is only an esthetical thing. onyl the stars, not the lines
+            for piece in list_of_puzzle_pieces:
 
+                # shift on left, one middle, one right
+                for shiftval in [-2*np.pi,0,2*np.pi]:
+                    piece_copied    = copy.deepcopy(piece)
+                    piece_shifted   = piece_copied.shift_points(shifting_vector = Vector(x= 0, y= shiftval*scale_multilier, z=0))
 
-            remover_element = trimesh.creation.extrude_polygon(remover_poly, height = 10*base_thickness_mm)
-            # remover_element.apply_translation([0, 0, constellation_object.offset])
-            line_remover_element_list.append(remover_element)
+                    list_of_all_star_contours.extend(piece_shifted.star_contours)
 
-
-        star_remover_element_list=[]
-
-        # Generate 3d objects from remover drawings
-        for constellation_object in list_of_all_star_contours:
-
-            constellation_object.multiply_with_scalar(multiplier)
-
-            remover_poly = Polygon(constellation_object.i_want_to_make_polygon())
-            remover_poly = remover_poly.buffer(5*clearance)
-
-
-            star_remover_element = trimesh.creation.extrude_polygon(remover_poly, height = 10*base_thickness_mm)
-            # remover_element.apply_translation([0, 0, constellation_object.offset])
-            star_remover_element_list.append(star_remover_element)
-
-        star_remover_body = trimesh.boolean.union(star_remover_element_list, engine="manifold")
-        star_remover_body.apply_translation([0, 0, -0.1])
-        star_remover_body.export(f"remover.stl")
-
-        ultimate_remover = trimesh.boolean.union([*line_remover_element_list,  *star_remover_element_list, ecliptic_remover], engine="manifold")
-
-
-
-        # get all the transparent stars
-
-        trans_star_list = []
-
-        for star_object in list_of_all_star_contours:
-            # white_object.multiply_with_scalar(multiplier)
-            star_poly = Polygon(star_object.i_want_to_make_polygon())
-            star_poly = star_poly.buffer(-clearance)
-            trans_star = trimesh.creation.extrude_polygon(star_poly, height = 3*base_thickness_mm/3+0.2)
-
-            trans_star_list.append(trans_star)
-
-
-        # get all the white lines
-
-        white_line_list = []
-
-        for line_object in  list_of_all_line_contours:
-            # white_object.multiply_with_scalar(multiplier)
-            white_line_poly = Polygon(line_object.i_want_to_make_polygon())
-            white_line_poly = white_line_poly.buffer(-clearance)
-            white_line = trimesh.creation.extrude_polygon(white_line_poly, height = 2*base_thickness_mm/3+0.1)
-
-            white_line_list.append(white_line)
-
-
-
-
-        
-
-
-
-        for piece in list_of_puzzle_pieces:
-
-            border = piece.border
-
-            border.multiply_with_scalar(multiplier)
-
-            base_countour_polygon = Polygon(border.i_want_to_make_polygon())
-            base_countour_polygon = base_countour_polygon.buffer(-clearance)
-            base_plate = trimesh.creation.extrude_polygon(base_countour_polygon, height = base_thickness_mm/3)
-
-            base_working_area = trimesh.creation.extrude_polygon(base_countour_polygon, height = 10*base_thickness_mm)
-
-
-
-            #remove the things
-
-            ultimate_black = trimesh.boolean.difference([base_plate, ultimate_remover], engine="manifold") 
-
-            # ultimate_black = trimesh.boolean.union([ultimate_black], engine="manifold")
-            ultimate_black.apply_translation([0, 0, 2*base_thickness_mm/3])
-
-            ultimate_black_stl  = trimesh.boolean.intersection([ultimate_black, base_working_area],     engine="manifold")
-            ultimate_black_stl.export(f"{border.name}_black.stl")
-
-
-
-            #White
-
-            white_base = piece.border
-            w_base_countour_polygon = Polygon(white_base.i_want_to_make_polygon())
-            w_base_countour_polygon = base_countour_polygon.buffer(-clearance)
-            white_base_plate = trimesh.creation.extrude_polygon(w_base_countour_polygon, height = base_thickness_mm/3)
-
-            ultimate_white = trimesh.boolean.union([*white_line_list, white_base_plate], engine="manifold")
-            ultimate_white.apply_translation([0, 0, base_thickness_mm/3])
-            ultimate_white = trimesh.boolean.difference([ultimate_white, star_remover_body],engine="manifold")
-
-            ultimate_white_stl  = trimesh.boolean.intersection([ultimate_white, base_working_area],     engine="manifold")
-            ultimate_white_stl.export(f"{border.name}_white.stl")
+                    if shiftval == 0:
+                        list_of_all_line_contours.extend(piece_shifted.line_contours)
             
+            return list_of_all_star_contours, list_of_all_line_contours
+        list_of_all_star_contours, list_of_all_line_contours = get_all_stars_and_lines()
 
+        print(f"All stars an lines body generated")
+
+
+
+
+        def get_remover__body_list(list_of_all_contours: list[ClosedDrawing]):
+            remover__body_list=[]
+
+            for contours in list_of_all_contours:
+
+                contours.multiply_with_scalar(scale_multilier)
+
+                countour__body = Polygon(contours.i_want_to_make_polygon())
+                countour__body = countour__body.buffer(5*clearance)
+
+
+                remover__body_element = trimesh.creation.extrude_polygon(countour__body, height = 10*base_thickness_mm)
+
+                remover__body_list.append(remover__body_element)
             
-            #Trans
+            remover__body = trimesh.boolean.union(remover__body_list, engine="manifold")
+
+            return remover__body
+        star_remover__body = get_remover__body_list(list_of_all_star_contours)
+        line_remover__body = get_remover__body_list(list_of_all_line_contours)
+
+        ultimate_remover__body = trimesh.boolean.union([line_remover__body,  star_remover__body, ecliptic_remover__body], engine="manifold")
+        ultimate_remover__body.export(f"ultimate_remover.stl")
+        print(f"remover body generated")
+
+
+        def get_adder__body(list_of_all_contours: list[ClosedDrawing], extrude_height):
+            my_list = []
+
+            for object in list_of_all_contours:
+                # white_object.multiply_with_scalar(multiplier)
+                poly = Polygon(object.i_want_to_make_polygon())
+                poly = poly.buffer(-clearance)
+                positive__body = trimesh.creation.extrude_polygon(poly, height = extrude_height)
+
+                my_list.append(positive__body)
+
+            positive__body = trimesh.boolean.union(my_list, engine="manifold")
+
+            return positive__body
+            
+        star_adder__body = get_adder__body(list_of_all_star_contours, extrude_height = 3*base_thickness_mm/3 + (3-1)*0.1)
+        line_adder__body = get_adder__body(list_of_all_line_contours, extrude_height = 2*base_thickness_mm/3 + (2-1)*0.1)
+
+        print(f"Adder body generated")
+
  
-            trans_base = piece.border
-            trans_base_countour_polygon = Polygon(trans_base.i_want_to_make_polygon())
-            trans_base_countour_polygon = trans_base_countour_polygon.buffer(-clearance)
-            trans_base_plate = trimesh.creation.extrude_polygon(w_base_countour_polygon, height = base_thickness_mm/3)
-            trans_star_list.append(trans_base_plate)
+        def get_background():
+            BACKGROUND_VERTICAL_SIZE = 2
+            BACKGROUND_HORIZONTAL_SIZE = pi+0.5
+            background = OnePieceOfPuzzle(border = ClosedDrawing([Vector(-BACKGROUND_VERTICAL_SIZE,BACKGROUND_HORIZONTAL_SIZE,0), 
+                                                                Vector(BACKGROUND_VERTICAL_SIZE,BACKGROUND_HORIZONTAL_SIZE,0), 
+                                                                Vector(BACKGROUND_VERTICAL_SIZE, -BACKGROUND_HORIZONTAL_SIZE, 0), 
+                                                                Vector(-BACKGROUND_VERTICAL_SIZE, -BACKGROUND_HORIZONTAL_SIZE, 0)]),
+                                        name="background")
+            return background
+        background = get_background()
 
-            ultimate_trans = trimesh.boolean.union(trans_star_list, engine="manifold")
-            ultimate_trans.apply_translation([0, 0, +base_thickness_mm/3])
+        print(f"background generted")
 
 
-            ultimate_trans_stl  = trimesh.boolean.intersection([ultimate_trans, base_working_area],     engine="manifold")
-            ultimate_trans_stl.export(f"{border.name}_trans.stl")
+        for piece in (background, *list_of_puzzle_pieces):
+
+            print(f"Now generating:\t{piece.name}")
+
+
+            layer_contour__polygon = get_layer_polygon(piece, scale_multilier, clearance)
+
+
+            # this will be the cutout. 
+            # everything needs to be generated first, then make the intersection.
+            # this way the adjacent contellation lines will be visible on the actual piece.
+            base_working_area = trimesh.creation.extrude_polygon(layer_contour__polygon, height = 10*base_thickness_mm)
+
+
+
+
+            # BLACK
+
+            black__body = get_body(layer_contour__polygon, 
+                                   height           = base_thickness_mm/3, 
+                                   union_list       = [], 
+                                   translation_val  = 2*base_thickness_mm/3)
+
+            black_subtracted_body       = trimesh.boolean.difference([black__body, ultimate_remover__body], engine="manifold") 
+            
+            black_intersected__body     = trimesh.boolean.intersection([black_subtracted_body, base_working_area],     engine="manifold")
+            black_intersected__body.export(f"{piece.name}_black.stl")
+
+            print("\t-black layer done")
+
+
+
+            # WHITE
+
+            white__body = get_body(layer_contour__polygon, 
+                                   height           = base_thickness_mm/3, 
+                                   union_list       = [line_adder__body], 
+                                   translation_val  = 1*base_thickness_mm/3)
+
+            white_subtracted__body      = trimesh.boolean.difference([white__body, star_remover__body],engine="manifold")
+            
+            white_intersected__body     = trimesh.boolean.intersection([white_subtracted__body, base_working_area],     engine="manifold")
+            white_intersected__body.export(f"{piece.name}_white.stl")
+
+            print("\t-white layer done")
+            
+
+            
+            # TRANSPARENT
+
+            trans__body = get_body(layer_contour__polygon, 
+                                   height           = base_thickness_mm/3, 
+                                   union_list       = [star_adder__body], 
+                                   translation_val  = 0*base_thickness_mm/3)
+
+            trans_subtracted__body      = trans__body
+
+            trans_intersected__body     = trimesh.boolean.intersection([trans_subtracted__body, base_working_area],     engine="manifold")
+            trans_intersected__body.export(f"{piece.name}_trans.stl")
+
+            print("\t-trans layer done")
+
+
+
+
+
+
+
+
+
             
 
 
