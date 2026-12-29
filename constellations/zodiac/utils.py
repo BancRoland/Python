@@ -87,12 +87,25 @@ class ProjVals():
     center_ra_deg: float
     zrot_deg: float
 
-@dataclass
+from enum import Enum
+class ProjType(Enum):
+    Stereographic = "Stereographic"
+    Cylindrical = "Cylindrical"
+
 class ClosedDrawing():
-    points: list[Vector] = field(default_factory=list)
-    name: str = ""
-    thickness: float = 1
-    offset: float = 0
+
+    def __init__(   self, 
+                    points: list[Vector] = field(default_factory=list),
+                    name: str = "",
+                    thickness: float = 1,
+                    offset: float = 0,
+                    projection: ProjType = None):
+    
+        self.points = points
+        self.name = name
+        self.thickness = thickness 
+        self.offset = offset 
+        self.projection = projection
 
     def just_plot_dont_show(self, colour = "black"):
         self.points.append(self.points[0])
@@ -817,16 +830,23 @@ class ListOfVectors():
 
 
 
-@dataclass
+
 class OnePieceOfPuzzle():
-    border: ClosedDrawing = field(default_factory=ClosedDrawing)
 
-    line_skeleton: ListOfLines = field(default_factory=ListOfLines)
-    line_contours: list[ClosedDrawing] =  field(default_factory=list)
-
-    star_points: ListOfVectors  = field(default_factory=ListOfVectors)
-    star_contours: list[ClosedDrawing] =  field(default_factory=list)
-    name: str = ""
+    def __init__(   self,
+                    border: ClosedDrawing = field(default_factory=ClosedDrawing),
+                    line_skeleton: ListOfLines = field(default_factory=ListOfLines),
+                    line_contours: list[ClosedDrawing] =  field(default_factory=list),
+                    star_points: ListOfVectors  = field(default_factory=ListOfVectors),
+                    star_contours: list[ClosedDrawing] =  field(default_factory=list),
+                    name: str = "",
+                ):
+        self.border = border
+        self.line_skeleton = line_skeleton
+        self.line_contours = line_contours
+        self.star_points = star_points
+        self.star_contours = star_contours
+        self.name = name
 
 
     def plot_my_drawing(self, save: bool = False, dest = ""):
@@ -853,12 +873,17 @@ class OnePieceOfPuzzle():
             plt.show()
 
     def is_this_piece_segmented(self):
-        border_segmented = self.border.is_this_segmented()
-        lines_segmented = self.line_skeleton.is_this_segmented()
+        if self.border.projection == ProjType.Cylindrical:
+            border_segmented = self.border.is_this_segmented()
+            lines_segmented = self.line_skeleton.is_this_segmented()
 
-        stars_segmented = self.star_points.is_this_segmented()
+            stars_segmented = self.star_points.is_this_segmented()
 
-        return border_segmented or lines_segmented or stars_segmented
+            return border_segmented or lines_segmented or stars_segmented
+        elif self.border.projection == ProjType.Stereographic:
+            return False
+        else:
+            raise ValueError("projction type is none")
 
     def __repr__(self) -> str:
         return (

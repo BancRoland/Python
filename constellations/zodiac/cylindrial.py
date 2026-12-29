@@ -8,6 +8,7 @@ import time
 import csv_read_zodiac
 from utils import *
 import copy
+from utils_3d import *
 
 
 scale_multilier = 103.27*69.5/71.6*0.6
@@ -548,7 +549,11 @@ def get_cyl_projection_for_list_of_lines(line_list: ListOfSkylines, proj_vals, t
         point = Vector(x = descartes_line.start_point.y, y = descartes_line.start_point.x, z = 0)
         out0.append(point)
 
-    out = ClosedDrawing(points=out0, name=line_list.list_of_skylines[0].point_data_1.constellation, thickness=thickness, offset=offset)
+    out = ClosedDrawing(points=out0, 
+                        name=line_list.list_of_skylines[0].point_data_1.constellation, 
+                        thickness=thickness, 
+                        offset=offset,
+                        projection= ProjType.Cylindrical)
 
     return out
 
@@ -588,7 +593,7 @@ def is_this_contellation_segmented(borders, constellation_lines, stars: ListOfSk
 
 
 
-def extract_puzzle_piece_object(constellation, 
+def extract_puzzle_piece_object_cyl(constellation, 
                                 constellation_line_list, 
                                 constellation_stars_list, 
                                 constellation_borders_list,
@@ -637,16 +642,16 @@ def extract_puzzle_piece_object(constellation,
     return constellation_puzzle_piece
 
 
-def get_puzzle_piece(  constellation,
-                        all_constellation_lines,
-                        all_star_places,
-                        all_border_lines,
-                        proj_vals,
-                        line_depth_mm,
-                        base_thickness_mm,
-                        hmg2,
-                        hmg
-                        ) -> OnePieceOfPuzzle :
+def get_cyl_puzzle_piece(   constellation,
+                            all_constellation_lines,
+                            all_star_places,
+                            all_border_lines,
+                            proj_vals: ProjVals,
+                            line_depth_mm: float,
+                            base_thickness_mm,
+                            hmg2,
+                            hmg
+                            ) -> OnePieceOfPuzzle :
 
     # Get the stripes of constellation_lines
     constellation_line_list: ListOfSkylines = all_constellation_lines.get_only_the_lines_realted_to_this_constellation(constellation)
@@ -659,7 +664,7 @@ def get_puzzle_piece(  constellation,
 
 
 
-    constellation_puzzle_piece = extract_puzzle_piece_object(   constellation, 
+    constellation_puzzle_piece = extract_puzzle_piece_object_cyl(   constellation, 
                                                                 constellation_line_list, 
                                                                 constellation_stars_list, 
                                                                 constellation_borders_list,
@@ -676,7 +681,7 @@ def get_puzzle_piece(  constellation,
 
 
     if constellation_puzzle_piece.is_this_piece_segmented():
-        constellation_puzzle_piece = extract_puzzle_piece_object(   constellation, 
+        constellation_puzzle_piece = extract_puzzle_piece_object_cyl(   constellation, 
                                                                             constellation_line_list, 
                                                                             constellation_stars_list, 
                                                                             constellation_borders_list,
@@ -752,7 +757,7 @@ def generate_3d(all_border_lines: ListOfSkylines,
     for constellation in list_of_separated_constellations:
         # remover_list_of_drawing: list[ClosedDrawing] = []
 
-        puzzle_piece = get_puzzle_piece(constellation,
+        puzzle_piece = get_cyl_puzzle_piece(constellation,
                         all_constellation_lines,
                         all_star_places,
                         all_border_lines,
@@ -781,110 +786,49 @@ def generate_3d(all_border_lines: ListOfSkylines,
 
 
         # ECLIPTIC LINES 
-        def get_ecliptic_lines():  
+        eclitic_dots, _ = get_cyl_projection_for_stars( ecliptic,
+                                                        proj_vals = proj_vals, 
+                                                        base_thickness_mm = base_thickness_mm,
+                                                        hmg2 = hmg2, 
+                                                        hmg = hmg )
 
-            eclitic_dots: list[ClosedDrawing]
-            eclitic_dots, _ = get_cyl_projection_for_stars(  ecliptic,
-                                                                proj_vals=proj_vals, 
-                                                                base_thickness_mm=base_thickness_mm,
-                                                                hmg2=hmg2, 
-                                                                hmg=hmg )
-
-            ecliptical_line__remover_list = []  # 
-            for e in eclitic_dots:
-
-                for shiftval in [-2*np.pi,0,2*np.pi]:
-                    piece_copied = copy.deepcopy(e)
-                    piece_copied.multiply_with_scalar(scale_multilier)
-
-                    piece_shifted = piece_copied.shift_points(shifting_vector = Vector(x= 0, y= shiftval*scale_multilier, z=0))
-
-                    ecliptic_line__poly = Polygon(piece_shifted.i_want_to_make_polygon())
-                    ecliptic_line__poly = ecliptic_line__poly.buffer(5*clearance)
-
-                    ecliptic_line__body = trimesh.creation.extrude_polygon(ecliptic_line__poly, height = 0.6*base_thickness_mm/3)
-                    ecliptic_line__body.apply_translation([0, 0, 2.5*base_thickness_mm/3])
-                    ecliptical_line__remover_list.append(ecliptic_line__body)
-
-            ecliptic_remover__body = trimesh.boolean.union(ecliptical_line__remover_list, engine="manifold")
-            return ecliptic_remover__body
-        ecliptic_remover__body = get_ecliptic_lines()
+        ecliptic_remover__body = get_ecliptic_lines(eclitic_dots,
+                                                    scale_multilier,
+                                                    clearance,
+                                                    base_thickness_mm)
 
         print(f"ecliptic body generated")
 
     
         # contours for remover, and adder bodies
-        def get_all_stars_and_lines():
-            # EVERYTHING IS ALREADY DONE HERE
-
-            list_of_all_star_contours: list[ClosedDrawing] = []
-            list_of_all_line_contours: list[ClosedDrawing] = []
-
-            # all stars should be repeated outside the borders for the cylindrical projecton
-            # this is only an esthetical thing. onyl the stars, not the lines
-            for piece in list_of_puzzle_pieces:
-
-                # shift on left, one middle, one right
-                for shiftval in [-2*np.pi,0,2*np.pi]:
-                    piece_copied    = copy.deepcopy(piece)
-                    piece_shifted   = piece_copied.shift_points(shifting_vector = Vector(x= 0, y= shiftval*scale_multilier, z=0))
-
-                    list_of_all_star_contours.extend(piece_shifted.star_contours)
-
-                    if shiftval == 0:
-                        list_of_all_line_contours.extend(piece_shifted.line_contours)
-            
-            return list_of_all_star_contours, list_of_all_line_contours
-        list_of_all_star_contours, list_of_all_line_contours = get_all_stars_and_lines()
+        list_of_all_star_contours, list_of_all_line_contours = get_all_stars_and_lines( list_of_puzzle_pieces,
+                                                                                        scale_multilier)
 
         print(f"All stars an lines body generated")
 
-
-
-
-        def get_remover__body_list(list_of_all_contours: list[ClosedDrawing]):
-            remover__body_list=[]
-
-            for contours in list_of_all_contours:
-
-                contours.multiply_with_scalar(scale_multilier)
-
-                countour__body = Polygon(contours.i_want_to_make_polygon())
-                countour__body = countour__body.buffer(5*clearance)
-
-
-                remover__body_element = trimesh.creation.extrude_polygon(countour__body, height = 10*base_thickness_mm)
-
-                remover__body_list.append(remover__body_element)
-            
-            remover__body = trimesh.boolean.union(remover__body_list, engine="manifold")
-
-            return remover__body
-        star_remover__body = get_remover__body_list(list_of_all_star_contours)
-        line_remover__body = get_remover__body_list(list_of_all_line_contours)
+  
+        star_remover__body = get_remover__body_list(list_of_all_star_contours,
+                                                    scale_multilier, 
+                                                    clearance,
+                                                    base_thickness_mm)
+        
+        line_remover__body = get_remover__body_list(list_of_all_line_contours,
+                                                    scale_multilier, 
+                                                    clearance,
+                                                    base_thickness_mm)
 
         ultimate_remover__body = trimesh.boolean.union([line_remover__body,  star_remover__body, ecliptic_remover__body], engine="manifold")
         ultimate_remover__body.export(f"ultimate_remover.stl")
         print(f"remover body generated")
 
-
-        def get_adder__body(list_of_all_contours: list[ClosedDrawing], extrude_height):
-            my_list = []
-
-            for object in list_of_all_contours:
-                # white_object.multiply_with_scalar(multiplier)
-                poly = Polygon(object.i_want_to_make_polygon())
-                poly = poly.buffer(-clearance)
-                positive__body = trimesh.creation.extrude_polygon(poly, height = extrude_height)
-
-                my_list.append(positive__body)
-
-            positive__body = trimesh.boolean.union(my_list, engine="manifold")
-
-            return positive__body
             
-        star_adder__body = get_adder__body(list_of_all_star_contours, extrude_height = 3*base_thickness_mm/3 + (3-1)*0.1)
-        line_adder__body = get_adder__body(list_of_all_line_contours, extrude_height = 2*base_thickness_mm/3 + (2-1)*0.1)
+        star_adder__body = get_adder__body(list_of_all_star_contours, 
+                                           extrude_height = 3*base_thickness_mm/3 + (3-1)*0.1,
+                                           clearance = clearance)
+        
+        line_adder__body = get_adder__body(list_of_all_line_contours, 
+                                           extrude_height = 2*base_thickness_mm/3 + (2-1)*0.1,
+                                           clearance = clearance)
 
         print(f"Adder body generated")
 
@@ -964,20 +908,4 @@ def generate_3d(all_border_lines: ListOfSkylines,
             trans_intersected__body.export(f"{piece.name}_trans.stl")
 
             print("\t-trans layer done")
-
-
-
-
-
-
-
-
-
-            
-
-
-
-
-
-
 
