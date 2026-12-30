@@ -5,16 +5,13 @@ Andromeda_borders
 Canes_Venatici_borders
 Canis_Minor_borders
 Draco_borders
-# Leo_borders
 Leo_Minor_borders
 Cancer_borders
 Gemini_borders
-# Taurus_borders
 Aries_borders
 Camelopardalis_borders
 Boötes_borders
 Auriga_borders
-# Pisces_borders
 Pegasus_borders
 Perseus_borders
 Cepheus_borders

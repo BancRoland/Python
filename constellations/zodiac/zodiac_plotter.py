@@ -61,10 +61,10 @@ constellations_for_stars_list = read_from_file(f"{scenario_folder}/list.sh")
 print("zodiac_plotter.py started")
 
 STR_GRPH_PROJ    =   False
-STR_GRPH_PROJ_3D =   False
+STR_GRPH_PROJ_3D =   True
 
 CYLINDRICAL      =   False
-CYLINDRICAL_3D      =   True
+CYLINDRICAL_3D      =   False
 
 POLAR            =   False
 POLAR_LINES      =   False

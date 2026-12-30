@@ -395,12 +395,12 @@ class ListOfSkylines():
 
     list_of_skylines: list[SkyLine]
 
-    def get_only_the_lines_realted_to_this_constellation(self, constellation: str):
+    def get_only_the_lines_realted_to_this_constellation(self, constellation_name: str):
         output_borders = []
         for i in self.list_of_skylines:
             i.point_data_1.correct_name()
             # print(f"#{i.point_data_1.constellation}# =? #{constellation}# : {i.point_data_1.constellation == constellation}")
-            if (i.point_data_1.constellation == constellation):
+            if (i.point_data_1.constellation == constellation_name):
                 output_borders.append(i)
         return(ListOfSkylines(output_borders))
 
@@ -537,6 +537,8 @@ def lambert_project(v):
 
 # cylindrical_project=equirectangular_project
 cylindrical_project = mercator_project
+
+stereographic_project = upproject
 
 # X axis originally points to equinox point
 def xrot(v,alpha_deg):
@@ -991,3 +993,179 @@ def plot_a_list_of_closedDrawing(mylist :list[ClosedDrawing]):
     plt.axis("equal")
     plt.show()
     
+
+
+
+
+
+
+
+def get_projection_for_star(stars: SkyPoint, 
+                                proj_vals, 
+                                radius=0.01, 
+                                thickness=1, 
+                                offset=0, 
+                                projection: ProjType = None,
+                                segmentation_flag: bool = False)->tuple[list[ClosedDrawing],Vector]:
+
+    star_body_list = []
+
+    v = get_transformed_vector(stars.ra_dec_deg, proj_vals)
+    if projection is ProjType.Cylindrical:
+        x_y_z = cylindrical_project(v)
+    elif projection is ProjType.Stereographic:
+        x_y_z = stereographic_project(v)
+    else:
+        raise ValueError("")
+    # S,marker,alpha = condition_magnitudes(star, hmg,hmg2)
+    # plt.scatter(x_y_z[1], x_y_z[0], color="black",  s=a*(1+hmg-S), marker=marker, alpha=alpha, zorder=3)
+    x=(x_y_z[1])
+    y=(x_y_z[0])
+
+    if segmentation_flag:
+        if y<0:
+            y=y+2*np.pi
+    
+
+    current_projected_point = Vector(y,x,z=0)
+    star_circles = current_projected_point.get_star_shaped_dots(width=radius, thickness=thickness, offset=offset)
+    star_body_list.append(star_circles)
+
+    return star_body_list, current_projected_point
+
+
+
+
+ 
+def get_projection_for_lines(line: SkyLine, 
+                                 proj_vals, 
+                                 projection: ProjType,
+                                 segmentation_flag = False) -> Line :
+
+    v1 = get_transformed_vector(line.point_data_1.ra_dec_deg, proj_vals)
+    v2 = get_transformed_vector(line.point_data_2.ra_dec_deg, proj_vals)
+
+    if projection is ProjType.Cylindrical:
+        projector_function = cylindrical_project
+    elif projection is ProjType.Stereographic:
+        projector_function = stereographic_project
+    else:
+        raise ValueError("")
+
+
+    xyz_1 = projector_function(v1)
+    xyz_2 = projector_function(v2)
+
+    x1=xyz_1[0]
+    x2=xyz_2[0]
+    y1=xyz_1[1]
+    y2=xyz_2[1]
+
+    if projection is ProjType.Cylindrical:
+        if segmentation_flag:
+            if x1<0:
+                x1=x1+2*np.pi
+            if x2<0:
+                x2=x2+2*np.pi
+
+
+    start_point     = Vector(x=x1, y=y1, z=0)
+    end_point       = Vector(x=x2, y=y2, z=0)
+
+    descartes_line  = Line(start_point=start_point,end_point=end_point)
+
+    return(descartes_line)
+
+
+def get_projection_for_constellation_line_contours(line_list: ListOfSkylines, 
+                                                       proj_vals, 
+                                                       stripe_width, 
+                                                       thickness: float, 
+                                                       offset: float, 
+                                                       segmentation_flag: bool,
+                                                       projection: ProjType,
+                                                       ) -> tuple[list[ClosedDrawing], ListOfLines]:
+    # segmentation_flag = is_this_linestack_segmented(line_list, proj_vals)
+
+    out_close_drawing_list: list[ClosedDrawing] = []
+    line_skeleton_list: list[Line] = []
+    for line in line_list.list_of_skylines:
+        descartes_line: Line = get_projection_for_lines(line = line, 
+                                                        proj_vals = proj_vals, 
+                                                        projection = projection,
+                                                        segmentation_flag = segmentation_flag
+                                                        )
+        line_skeleton_list.append(descartes_line)
+
+        stripes = descartes_line.get_stripes_and_dots(width=stripe_width, thickness=thickness, offset=offset)
+        out_close_drawing_list.extend(stripes)
+
+    return out_close_drawing_list, ListOfLines(line_skeleton_list)
+
+
+
+def get_projection_for_stars(stars_of_constellation: ListOfSkypoints, 
+                                 proj_vals, 
+                                 base_thickness_mm, 
+                                 hmg2, 
+                                 hmg, 
+                                 star_multiplier: float,
+                                 projection: ProjType,
+                                 segmentation_flag = False,
+                                 )->tuple[list[ClosedDrawing],ListOfVectors]:
+    out=[]
+    out_points=[]
+    for star in stars_of_constellation.list_of_skypoints:
+
+        max_rad = star_multiplier*0.012
+        min_rad = star_multiplier*0.006
+        mag_min_lim = 1
+        mag_max_lim = 4
+        m=(max_rad-min_rad)/(mag_max_lim-mag_min_lim)
+        if star.apparent_mag < mag_min_lim:
+            rad = max_rad
+        elif star.apparent_mag > mag_max_lim:
+            rad = min_rad
+        else:
+            rad=-m*star.apparent_mag+max_rad
+
+        # rad = np.sqrt(rad)*np.sqrt(max_rad)
+
+        star_contours, star_points = get_projection_for_star(star, proj_vals, 
+                                                    radius=rad, 
+                                                    thickness= base_thickness_mm*3, 
+                                                    offset=-base_thickness_mm, 
+                                                    segmentation_flag = segmentation_flag,
+                                                    projection = projection)
+        # constellation_puzzle_piece.star_contours.extend(star_contours)
+        out.extend(star_contours)
+        out_points.append(star_points)
+
+    return out, ListOfVectors(out_points)
+
+
+def get_projection_for_list_of_lines(line_list: ListOfSkylines, 
+                                         proj_vals, thickness: float, 
+                                         offset: float, 
+                                         segmentation_flag: bool,
+                                         projection: ProjType,
+                                         ) -> ClosedDrawing:
+
+    out0=[]
+    for sl in line_list.list_of_skylines:
+        descartes_line = get_projection_for_lines(line = sl, 
+                                                  proj_vals = proj_vals, 
+                                                  projection = projection,
+                                                  segmentation_flag = segmentation_flag)
+        # out0.append((descartes_line.start_point.y, descartes_line.start_point.x))
+        point = Vector(x = descartes_line.start_point.y, y = descartes_line.start_point.x, z = 0)
+        out0.append(point)
+
+    print(len(line_list.list_of_skylines))
+    out = ClosedDrawing(points=out0, 
+                        name=line_list.list_of_skylines[0].point_data_1.constellation, 
+                        thickness=thickness, 
+                        offset=offset,
+                        projection= ProjType.Cylindrical)
+
+    return out
